@@ -1,6 +1,6 @@
 const API_BASE_URL = "http://localhost:3000";
 
-const produtosPadrao = [
+const produtos = [
   {
     id: 1,
     nome: "Kit Nike Black White Masculino",
@@ -37,14 +37,12 @@ const produtosPadrao = [
     }
 ];
 
-let produtos = JSON.parse(localStorage.getItem("produtosBryan")) || produtosPadrao;
+
 let carrinho = JSON.parse(localStorage.getItem("carrinhoBryan")) || [];
 let usuarios = JSON.parse(localStorage.getItem("usuariosBryan")) || [];
 let usuarioLogado = JSON.parse(localStorage.getItem("usuarioLogadoBryan")) || null;
 
-function salvarProdutos() {
-  localStorage.setItem("produtosBryan", JSON.stringify(produtos));
-}
+
 
 function salvarCarrinho() {
   localStorage.setItem("carrinhoBryan", JSON.stringify(carrinho));
@@ -65,44 +63,83 @@ function formatarPreco(valor) {
   });
 }
 
-function renderProdutos() {
-  const lista = document.getElementById("products-list");
-
-  lista.innerHTML = produtos.map((produto) => `
-    <div class="product">
-      <img src="${produto.imagem}" alt="${produto.nome}">
-      <div class="product-content">
-        <h3>${produto.nome}</h3>
-        <p>${produto.descricao || ""}</p>
-        <div class="price">${formatarPreco(produto.preco)}</div>
-        <button onclick="adicionarAoCarrinho(${produto.id})">Comprar</button>
-      </div>
-    </div>
-  `).join("");
+function mostrarToast(texto) {
+  const toast = document.getElementById("toast");
+  toast.textContent = texto;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"), 2200);
 }
 
-function renderAdminProdutos() {
-  const area = document.getElementById("admin-products");
+function getProdutosFiltrados() {
+  const termo = document.getElementById("searchInput").value.trim().toLowerCase();
+  const faixa = document.getElementById("priceFilter").value;
 
-  area.innerHTML = produtos.map((produto) => `
-    <div class="admin-item">
-      <strong>${produto.nome}</strong><br>
-      <span class="muted">${formatarPreco(produto.preco)}</span><br><br>
-      <button class="btn-gray" style="padding:8px 10px;border:none;border-radius:8px;cursor:pointer;" onclick="removerProduto(${produto.id})">
-        Remover
-      </button>
-    </div>
-  `).join("");
+  return produtos.filter((produto) => {
+    const bateTexto =
+      produto.nome.toLowerCase().includes(termo) ||
+      produto.descricao.toLowerCase().includes(termo);
+
+    let batePreco = true;
+
+    if (faixa !== "all") {
+      const [min, max] = faixa.split("-").map(Number);
+      batePreco = produto.preco >= min && produto.preco <= max;
+    }
+
+    return bateTexto && batePreco;
+  });
+}
+
+function renderProdutos(listaProdutos = produtos) {
+  const lista = document.getElementById("products-list");
+
+  if (listaProdutos.length === 0) {
+    lista.innerHTML = `
+      <div class="product-card" style="grid-column: 1 / -1; padding: 30px;">
+        <div class="product-content">
+          <h3>Nenhum produto encontrado</h3>
+          <p>Tente outro nome ou outra faixa de preço.</p>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  lista.innerHTML = listaProdutos
+    .map(
+      (produto) => `
+      <article class="product-card">
+        <img src="${produto.imagem}" alt="${produto.nome}">
+        <div class="product-content">
+          <h3>${produto.nome}</h3>
+          <p>${produto.descricao}</p>
+          <div class="price">${formatarPreco(produto.preco)}</div>
+          <button onclick="adicionarAoCarrinho(${produto.id})">Adicionar ao carrinho</button>
+        </div>
+      </article>
+    `
+    )
+    .join("");
+}
+
+function aplicarFiltros() {
+  renderProdutos(getProdutosFiltrados());
+}
+
+function atualizarBadgeCarrinho() {
+  const totalItens = carrinho.reduce((soma, item) => soma + item.quantidade, 0);
+  document.getElementById("cart-badge").textContent = totalItens;
+  document.getElementById("cart-count-text").textContent = `${totalItens} ${totalItens === 1 ? "item" : "itens"}`;
 }
 
 function adicionarAoCarrinho(id) {
   const produto = produtos.find((p) => p.id === id);
   if (!produto) return;
 
-  const itemExistente = carrinho.find((item) => item.id === id);
+  const existente = carrinho.find((item) => item.id === id);
 
-  if (itemExistente) {
-    itemExistente.quantidade += 1;
+  if (existente) {
+    existente.quantidade += 1;
   } else {
     carrinho.push({
       id: produto.id,
@@ -114,6 +151,7 @@ function adicionarAoCarrinho(id) {
 
   salvarCarrinho();
   renderCarrinho();
+  mostrarToast("Produto adicionado ao carrinho.");
 }
 
 function alterarQuantidade(id, delta) {
@@ -135,30 +173,7 @@ function limparCarrinho() {
   salvarCarrinho();
   renderCarrinho();
   esconderMensagemCarrinho();
-}
-
-function finalizarCompra() {
-  const box = document.getElementById("cart-message");
-
-  if (carrinho.length === 0) {
-    box.style.display = "block";
-    box.textContent = "Adicione pelo menos 1 produto antes de finalizar.";
-    return;
-  }
-
-  if (!usuarioLogado) {
-    box.style.display = "block";
-    box.textContent = "Faça login para finalizar a compra.";
-    return;
-  }
-
-  const total = carrinho.reduce((soma, item) => soma + item.preco * item.quantidade, 0);
-  box.style.display = "block";
-  box.textContent = `Pedido criado com sucesso para ${usuarioLogado.nome}. Total: ${formatarPreco(total)}.`;
-
-  carrinho = [];
-  salvarCarrinho();
-  renderCarrinho();
+  mostrarToast("Carrinho limpo.");
 }
 
 function esconderMensagemCarrinho() {
@@ -169,75 +184,37 @@ function esconderMensagemCarrinho() {
 
 function renderCarrinho() {
   const lista = document.getElementById("cart-items");
+  const subtotalEl = document.getElementById("cart-subtotal");
   const totalEl = document.getElementById("cart-total");
+
+  atualizarBadgeCarrinho();
 
   if (carrinho.length === 0) {
     lista.innerHTML = "Seu carrinho está vazio.";
+    subtotalEl.textContent = formatarPreco(0);
     totalEl.textContent = formatarPreco(0);
     return;
   }
 
-  lista.innerHTML = carrinho.map((item) => `
-    <div class="cart-item">
-      <div class="cart-item-title">${item.nome}</div>
-      <div class="cart-item-meta">${formatarPreco(item.preco)} cada</div>
-      <div class="cart-controls">
-        <button onclick="alterarQuantidade(${item.id}, -1)">-</button>
-        <span>${item.quantidade}</span>
-        <button onclick="alterarQuantidade(${item.id}, 1)">+</button>
+  lista.innerHTML = carrinho
+    .map(
+      (item) => `
+      <div class="cart-item">
+        <div class="cart-item-title">${item.nome}</div>
+        <div class="cart-item-meta">${formatarPreco(item.preco)} cada</div>
+        <div class="cart-controls">
+          <button onclick="alterarQuantidade(${item.id}, -1)">-</button>
+          <span>${item.quantidade}</span>
+          <button onclick="alterarQuantidade(${item.id}, 1)">+</button>
+        </div>
       </div>
-    </div>
-  `).join("");
+    `
+    )
+    .join("");
 
-  const total = carrinho.reduce((soma, item) => soma + item.preco * item.quantidade, 0);
-  totalEl.textContent = formatarPreco(total);
-}
-
-function adicionarProdutoAdmin() {
-  const nome = document.getElementById("novoNome").value.trim();
-  const preco = Number(document.getElementById("novoPreco").value);
-  const imagem = document.getElementById("novoImg").value.trim();
-  const descricao = document.getElementById("novaDesc").value.trim();
-
-  if (!usuarioLogado || usuarioLogado.email !== "admin@bryan.com") {
-    alert("Somente o admin pode adicionar produtos.");
-    return;
-  }
-
-  if (!nome || !preco || !imagem || !descricao) {
-    alert("Preencha todos os campos.");
-    return;
-  }
-
-  const novoProduto = {
-    id: Date.now(),
-    nome,
-    preco,
-    imagem,
-    descricao
-  };
-
-  produtos.push(novoProduto);
-  salvarProdutos();
-  renderProdutos();
-  renderAdminProdutos();
-
-  document.getElementById("novoNome").value = "";
-  document.getElementById("novoPreco").value = "";
-  document.getElementById("novoImg").value = "";
-  document.getElementById("novaDesc").value = "";
-}
-
-function removerProduto(id) {
-  if (!usuarioLogado || usuarioLogado.email !== "admin@bryan.com") {
-    alert("Somente o admin pode remover produtos.");
-    return;
-  }
-
-  produtos = produtos.filter((p) => p.id !== id);
-  salvarProdutos();
-  renderProdutos();
-  renderAdminProdutos();
+  const subtotal = carrinho.reduce((soma, item) => soma + item.preco * item.quantidade, 0);
+  subtotalEl.textContent = formatarPreco(subtotal);
+  totalEl.textContent = formatarPreco(subtotal);
 }
 
 function abrirModalAuth() {
@@ -320,12 +297,14 @@ function fazerLogin() {
   salvarSessao();
   atualizarInterfaceUsuario();
   fecharModalAuth();
+  mostrarToast("Login realizado com sucesso.");
 }
 
 function logout() {
   usuarioLogado = null;
   salvarSessao();
   atualizarInterfaceUsuario();
+  mostrarToast("Você saiu da conta.");
 }
 
 function atualizarInterfaceUsuario() {
@@ -333,7 +312,7 @@ function atualizarInterfaceUsuario() {
 
   if (usuarioLogado) {
     info.innerHTML = `
-      <div class="card user-card">
+      <div class="user-card">
         Olá, <strong>${usuarioLogado.nome}</strong> — ${usuarioLogado.email}
         <button onclick="logout()">Sair</button>
       </div>
@@ -341,85 +320,68 @@ function atualizarInterfaceUsuario() {
   } else {
     info.innerHTML = "";
   }
-
-  const adminPanel = document.getElementById("admin");
-  if (usuarioLogado && usuarioLogado.email === "admin@bryan.com") {
-    adminPanel.style.display = "block";
-  } else {
-    adminPanel.style.display = "none";
-  }
 }
+
 
 function rolarCarrinho() {
   document.getElementById("carrinho").scrollIntoView({ behavior: "smooth" });
 }
 
-function criarAdminPadrao() {
-  const existeAdmin = usuarios.find((u) => u.email === "admin@bryan.com");
-  if (!existeAdmin) {
-    usuarios.push({
-      nome: "Administrador",
-      email: "admin@bryan.com",
-      senha: "123456"
-    });
-    salvarUsuarios();
-  }
-}
+function abrirCheckout() {
+  const box = document.getElementById("cart-message");
 
-/* API pronta para usar depois */
-async function apiLogin(email, senha) {
-  const resposta = await fetch(`${API_BASE_URL}/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, senha })
-  });
-
-  if (!resposta.ok) {
-    throw new Error("Erro no login");
+  if (carrinho.length === 0) {
+    box.style.display = "block";
+    box.textContent = "Adicione produtos antes de finalizar.";
+    return;
   }
 
-  return resposta.json();
-}
-
-async function apiCadastro(nome, email, senha) {
-  const resposta = await fetch(`${API_BASE_URL}/auth/registrar`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nome, email, senha })
-  });
-
-  if (!resposta.ok) {
-    throw new Error("Erro no cadastro");
+  if (!usuarioLogado) {
+    box.style.display = "block";
+    box.textContent = "Faça login para continuar.";
+    return;
   }
 
-  return resposta.json();
+  const checkoutItems = document.getElementById("checkout-items");
+  const checkoutTotal = document.getElementById("checkout-total");
+
+  checkoutItems.innerHTML = carrinho
+    .map(
+      (item) => `
+      <div class="checkout-line">
+        <span>${item.nome} x${item.quantidade}</span>
+        <strong>${formatarPreco(item.preco * item.quantidade)}</strong>
+      </div>
+    `
+    )
+    .join("");
+
+  const total = carrinho.reduce((soma, item) => soma + item.preco * item.quantidade, 0);
+  checkoutTotal.textContent = formatarPreco(total);
+
+  document.getElementById("checkoutModal").style.display = "flex";
 }
 
-async function apiBuscarProdutos() {
-  const resposta = await fetch(`${API_BASE_URL}/produtos`);
-  if (!resposta.ok) throw new Error("Erro ao buscar produtos");
-  return resposta.json();
+function fecharCheckout() {
+  document.getElementById("checkoutModal").style.display = "none";
 }
 
-async function apiCriarPedido(payload, token) {
-  const resposta = await fetch(`${API_BASE_URL}/pedidos`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`
-    },
-    body: JSON.stringify(payload)
-  });
+function finalizarCompra() {
+  const total = carrinho.reduce((soma, item) => soma + item.preco * item.quantidade, 0);
 
-  if (!resposta.ok) {
-    throw new Error("Erro ao criar pedido");
-  }
+  fecharCheckout();
+  carrinho = [];
+  salvarCarrinho();
+  renderCarrinho();
 
-  return resposta.json();
+  const box = document.getElementById("cart-message");
+  box.style.display = "block";
+  box.textContent = `Compra finalizada com sucesso para ${usuarioLogado.nome}. Total: ${formatarPreco(total)}.`;
+
+  mostrarToast("Pedido confirmado com sucesso.");
 }
 
-criarAdminPadrao();
 renderProdutos();
-renderAdminProdutos();
+
 renderCarrinho();
 atualizarInterfaceUsuario();
